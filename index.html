@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081d58">
+  <meta name="description" content="Interactive map of Berlin Christmas markets 2026, with date and feature filters.">
+  <title>Berlin Christmas Markets 2026</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <style>
+    :root {
+      --navy: #081d58;
+      --navy-2: #1a365d;
+      --accent: #2b6cb0;
+      --accent-lt: #63b3ed;
+      --gold: #c7a600;
+      --text: #1a202c;
+      --muted: #4a5568;
+      --line: #d5d5d5;
+      --panel: #fff;
+      --toolbar: #f4f6f8;
+      --chip: #fff;
+      --chip-on: #1a365d;
+      --shadow: 0 2px 10px rgba(0,0,0,.25);
+    }
+    html, body { width: 100%; height: 100%; margin: 0; padding: 0; }
+    body {
+      font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: var(--text);
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #berlin-chrome { flex: 0 0 auto; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1000; }
+    #berlin-chrome summary {
+      cursor: pointer; padding: 8px 12px; min-height: 44px; display: flex; align-items: center;
+      white-space: normal; line-height: 1.35; overflow-wrap: anywhere; font-weight: 600;
+    }
+    #berlin-chrome .panel-body { padding: 0 12px 10px 12px; line-height: 1.4; overflow-wrap: anywhere; color: var(--muted); font-size: 13px; }
+
+    #berlin-toolbar {
+      flex: 0 0 auto; background: var(--toolbar); border-bottom: 1px solid var(--line);
+      z-index: 1100; font-size: 14px; color: var(--text);
+    }
+    .tb-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; }
+    #berlin-toolbar button, #theme-select, #berlin-search, #filter-date {
+      font: inherit; min-height: 38px; padding: 4px 10px; border: 1px solid #b8c0cc;
+      background: #fff; border-radius: 6px; cursor: pointer; color: var(--text); box-sizing: border-box;
+    }
+    #berlin-search { cursor: text; width: 220px; flex: 1 1 180px; }
+    #berlin-toolbar button.active, #berlin-toolbar button[aria-pressed="true"] {
+      background: var(--navy-2); color: #fff; border-color: var(--navy-2);
+    }
+    #tb-status { color: #444; font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tb-theme { display: inline-flex; align-items: center; gap: 4px; }
+    .tb-sep { width: 1px; align-self: stretch; background: #d0d6de; margin: 0 2px; }
+
+    #main { flex: 1 1 auto; min-height: 0; display: flex; position: relative; }
+    #filters {
+      flex: 0 0 320px; max-width: 100%; overflow: auto; background: var(--panel);
+      border-right: 1px solid var(--line); z-index: 900; box-sizing: border-box;
+    }
+    #filters[hidden], #filters.is-collapsed { display: none; }
+    .f-section { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    .f-section h2 { margin: 0 0 8px 0; font-size: 13px; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      font: inherit; font-size: 13px; min-height: 34px; padding: 3px 10px; border: 1px solid #b8c0cc;
+      background: var(--chip); border-radius: 999px; cursor: pointer; color: var(--text);
+    }
+    .chip[aria-pressed="true"] { background: var(--chip-on); color: #fff; border-color: var(--chip-on); }
+    .chip .n { font-variant-numeric: tabular-nums; opacity: .8; margin-left: 4px; font-size: 11px; }
+    .f-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    #filter-date { flex: 1 1 auto; min-width: 0; }
+    #mode-andor { font-size: 12px; color: var(--muted); }
+    #results { list-style: none; margin: 0; padding: 0; }
+    #results li { border-bottom: 1px solid var(--line); }
+    #results button.hit {
+      display: block; width: 100%; text-align: left; background: none; border: 0; padding: 8px 12px;
+      cursor: pointer; font: inherit; color: inherit; min-height: 44px;
+    }
+    #results button.hit:hover, #results button.hit:focus { background: #edf2f7; outline: none; }
+    #results .hit-name { font-weight: 600; display: block; }
+    #results .hit-meta { font-size: 12px; color: var(--muted); }
+    #map { flex: 1 1 auto; min-width: 0; min-height: 0; background: #e2e8f0; }
+
+    .xmas-pin {
+      width: 28px; height: 28px; margin-left: -14px; margin-top: -14px;
+      border-radius: 50%; background: var(--navy); border: 2px solid #fff;
+      box-shadow: 0 1px 4px rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center;
+      color: #c7a600; font-size: 14px; line-height: 1;
+    }
+    .xmas-pin.open-today { background: #1a365d; box-shadow: 0 0 0 3px rgba(199,166,0,.55), 0 1px 4px rgba(0,0,0,.45); }
+    .xmas-pin.tba { background: #4a5568; color: #e2e8f0; }
+
+    .leaflet-popup { max-width: min(92vw, 360px) !important; }
+    .leaflet-popup-content-wrapper { max-width: min(92vw, 360px) !important; border-radius: 8px; }
+    .leaflet-popup-content {
+      width: auto !important; min-width: min(240px, 88vw) !important; max-width: min(92vw, 340px) !important;
+      margin: 12px 14px !important; white-space: normal !important; overflow-wrap: anywhere;
+    }
+    .xmas-popup h3 { margin: 0 0 2px 0; font-size: 16px; line-height: 1.25; color: var(--navy-2); }
+    .xmas-popup .where { font-size: 12px; color: var(--muted); margin: 0 0 8px 0; }
+    .xmas-popup dl { margin: 0; }
+    .xmas-popup dt { font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); margin: 6px 0 1px; }
+    .xmas-popup dd { margin: 0; }
+    .xmas-popup .feat-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+    .xmas-popup .feat-list li {
+      background: #edf2f7; border-radius: 999px; padding: 2px 8px; font-size: 12px;
+    }
+    .xmas-popup .links { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; }
+    .xmas-popup a { color: #2b6cb0; }
+    .leaflet-bar a, .leaflet-control-zoom a { width: 44px !important; height: 44px !important; line-height: 44px !important; }
+    .leaflet-control-attribution { max-width: min(100vw - 8px, 420px); overflow-wrap: anywhere; font-size: 11px !important; }
+
+    #berlin-boot {
+      position: fixed; left: 50%; top: 40%; transform: translateX(-50%); z-index: 3000;
+      background: #fff; color: #222; border: 1px solid #ccd; border-radius: 6px; padding: 10px 16px;
+      font: 15px system-ui, sans-serif; box-shadow: 0 2px 8px rgba(0,0,0,.15);
+    }
+    #berlin-boot[hidden] { display: none; }
+    .berlin-noscript { padding: 12px; font: 16px system-ui, sans-serif; }
+
+    body.berlin-dark { background: #121417; color: #e2e8f0; }
+    body.berlin-dark #berlin-chrome, body.berlin-dark #filters { background: #1a1d23 !important; color: #e2e8f0 !important; border-color: #333a45 !important; }
+    body.berlin-dark #berlin-toolbar { background: #161a1f; border-color: #333a45; color: #e2e8f0; }
+    body.berlin-dark #berlin-toolbar button, body.berlin-dark #theme-select,
+    body.berlin-dark #berlin-search, body.berlin-dark #filter-date {
+      background: #232831; color: #e2e8f0; border-color: #4a5568;
+    }
+    body.berlin-dark #berlin-toolbar button.active,
+    body.berlin-dark #berlin-toolbar button[aria-pressed="true"] { background: #2b6cb0; border-color: #63b3ed; color: #fff; }
+    body.berlin-dark #tb-status, body.berlin-dark .f-section h2, body.berlin-dark .where,
+    body.berlin-dark #results .hit-meta, body.berlin-dark #mode-andor, body.berlin-dark #berlin-chrome .panel-body { color: #cbd5e0; }
+    body.berlin-dark .tb-sep, body.berlin-dark .f-section, body.berlin-dark #results li { border-color: #333a45; background-clip: padding-box; }
+    body.berlin-dark .chip { background: #232831; color: #e2e8f0; border-color: #4a5568; }
+    body.berlin-dark .chip[aria-pressed="true"] { background: #2b6cb0; border-color: #63b3ed; color: #fff; }
+    body.berlin-dark #results button.hit:hover, body.berlin-dark #results button.hit:focus { background: #2d3748; }
+    body.berlin-dark .leaflet-container { background: #1b1e22; }
+    body.berlin-dark .leaflet-popup-content-wrapper, body.berlin-dark .leaflet-popup-tip { background: #232831; color: #e2e8f0; }
+    body.berlin-dark .xmas-popup h3 { color: #90cdf4; }
+    body.berlin-dark .xmas-popup .feat-list li { background: #2d3748; }
+    body.berlin-dark .leaflet-popup-content a, body.berlin-dark .leaflet-control-attribution a { color: #90cdf4 !important; }
+    body.berlin-dark a.leaflet-popup-close-button { color: #cbd5e0; }
+    body.berlin-dark .leaflet-control-layers, body.berlin-dark .leaflet-bar a,
+    body.berlin-dark .leaflet-control-attribution {
+      background-color: #232831 !important; color: #e2e8f0 !important; border-color: #4a5568 !important;
+    }
+    body.berlin-dark .leaflet-bar a { color: #e2e8f0 !important; }
+
+    @media (max-width: 768px) {
+      #berlin-toolbar, #filters { font-size: 16px; }
+      #berlin-toolbar button, #theme-select, #berlin-search, #filter-date, .chip { font-size: 16px; min-height: 44px; }
+      #filters { position: absolute; inset: 0 auto 0 0; width: min(100%, 360px); box-shadow: var(--shadow); }
+      #tb-status { display: none; }
+      .tb-theme-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    }
+  </style>
+</head>
+<body>
+  <div id="berlin-boot" role="status">Loading map data…</div>
+  <noscript><p class="berlin-noscript">This map needs JavaScript.</p></noscript>
+
+  <div id="berlin-chrome">
+    <details class="berlin-title">
+      <summary>Berlin Christmas Markets 2026</summary>
+      <div class="panel-body">
+        All listed Berlin Christmas and Advent markets for the 2026 season, sourced from
+        <b>berlin.de</b> and the official <b>ODIS Weihnachtsmarkt-Finder</b> (Berlin only).
+        Basemap: <b>Esri World Light Gray Base</b> (no API key). Use the date picker and feature chips
+        to find markets open on a given day — including Advent-weekend-only and single-day markets.
+        Theme follows the Berlin Crime Map (System / Light / Dark). Dates marked <b>TBA</b> were not yet announced on berlin.de.
+      </div>
+    </details>
+  </div>
+
+  <div id="berlin-toolbar" role="toolbar" aria-label="Map filters">
+    <div class="tb-row">
+      <button type="button" id="btn-filters" aria-pressed="true" aria-controls="filters">Filters</button>
+      <input type="search" id="berlin-search" placeholder="Search name, district, feature" aria-label="Search markets">
+      <span class="tb-sep"></span>
+      <label class="tb-theme"><span class="tb-theme-word">Theme</span>
+        <select id="theme-select" aria-label="Colour theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <button type="button" id="btn-reset">Reset filters</button>
+      <span id="tb-status">Showing —</span>
+    </div>
+  </div>
+
+  <div id="main">
+    <aside id="filters" aria-label="Date and feature filters">
+      <div class="f-section">
+        <h2>Dates available</h2>
+        <div class="f-row">
+          <label for="filter-date">Open on date</label>
+          <input type="date" id="filter-date" min="2026-11-01" max="2027-02-28" aria-label="Open on date">
+        </div>
+        <div class="chips" id="date-chips" style="margin-top:8px"></div>
+      </div>
+      <div class="f-section">
+        <h2>Features</h2>
+        <p id="mode-andor">Match <button type="button" id="btn-andor" class="chip" aria-pressed="false" style="min-height:28px">any selected</button> feature</p>
+        <div class="chips" id="feat-chips"></div>
+      </div>
+      <div class="f-section">
+        <h2>Matching markets</h2>
+        <ul id="results"></ul>
+      </div>
+    </aside>
+    <div id="map" role="application" aria-label="Map of Berlin Christmas markets"></div>
+  </div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="markets.js"></script>
+  <script>
+(function () {
+  "use strict";
+  var TILE_LIGHT = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+  var TILE_DARK = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+  var TILE_ATTR = 'Tiles &copy; Esri — data: <a href="https://www.berlin.de/weihnachtsmarkt/">berlin.de</a> &amp; <a href="https://weihnachtsmaerkte.odis-berlin.de/">ODIS</a>';
+
+  var boot = document.getElementById("berlin-boot");
+  var data = window.CHRISTMAS_MARKETS;
+  if (!data || !data.markets) {
+    boot.textContent = "Could not load market data (markets.js).";
+    return;
+  }
+  var markets = data.markets;
+  boot.hidden = true;
+
+  function berlinToday() {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit"
+    }).format(new Date());
+  }
+  function addDays(iso, n) {
+    var d = new Date(iso + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  function weekendOf(iso) {
+    var d = new Date(iso + "T12:00:00Z");
+    var dow = d.getUTCDay(); // 0 Sun
+    var toSat = dow === 0 ? -1 : (6 - dow);
+    var sat = addDays(iso, toSat);
+    var sun = addDays(sat, 1);
+    return [sat, sun];
+  }
+
+  var state = {
+    query: "",
+    date: "",
+    dateChip: "all",
+    features: {},
+    andMode: false
+  };
+
+  var DATE_CHIPS = [
+    { id: "all", label: "All Dates" },
+    { id: "today", label: "Open Today" },
+    { id: "weekend", label: "This Weekend" },
+    { id: "dec24", label: "Open 24 Dec" },
+    { id: "after26", label: "Open After 26 Dec" },
+    { id: "tba", label: "Dates TBA" }
+  ];
+
+  var FEATURE_ORDER = [
+    "Free Entry", "Paid Entry", "Arts & Crafts", "Family & Kids", "Historic / Medieval",
+    "Nordic / International", "Sustainable / Eco / Vegan", "Ice Skating / Curling",
+    "Rides & Ferris Wheel", "Live Music / Shows", "Culinary", "Indoor", "Design / Alternative",
+    "Flea Market / Vintage", "Dog-Friendly", "LGBTQIA+", "Accessible", "Open Late", "Open Past Dec 26"
+  ];
+
+  function datesForChip(id) {
+    if (id === "today") return { dates: [berlinToday()], tba: false };
+    if (id === "weekend") return { dates: weekendOf(berlinToday()), tba: false };
+    if (id === "dec24") return { dates: ["2026-12-24"], tba: false };
+    if (id === "after26") return { after: "2026-12-26", tba: false };
+    if (id === "tba") return { tbaOnly: true };
+    return null;
+  }
+
+  function marketMatches(m) {
+    var q = state.query.trim().toLowerCase();
+    if (q) {
+      var hay = [m.name, m.name_de, m.name_en, m.district, m.neighborhood, m.address, m.description]
+        .concat(m.features || []).concat(m.unique_features || []).join(" ").toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    var selected = Object.keys(state.features).filter(function (k) { return state.features[k]; });
+    if (selected.length) {
+      var has = function (t) { return (m.features || []).indexOf(t) !== -1; };
+      var ok = state.andMode ? selected.every(has) : selected.some(has);
+      if (!ok) return false;
+    }
+    if (state.date) {
+      if (m.dates_tba) return false;
+      return (m.open_dates || []).indexOf(state.date) !== -1;
+    }
+    var chip = datesForChip(state.dateChip);
+    if (!chip) return true;
+    if (chip.tbaOnly) return !!m.dates_tba;
+    if (m.dates_tba) return false;
+    if (chip.after) return (m.open_dates || []).some(function (d) { return d > chip.after; });
+    return (chip.dates || []).some(function (d) { return (m.open_dates || []).indexOf(d) !== -1; });
+  }
+
+  /* Slightly separate pins that share a coordinate so both stay clickable */
+  function offsetCoords(m, i) {
+    var key = Number(m.lat).toFixed(4) + "," + Number(m.lon).toFixed(4);
+    if (!offsetCoords._groups) {
+      offsetCoords._groups = {};
+      markets.forEach(function (x, idx) {
+        var k = Number(x.lat).toFixed(4) + "," + Number(x.lon).toFixed(4);
+        (offsetCoords._groups[k] || (offsetCoords._groups[k] = [])).push(idx);
+      });
+    }
+    var g = offsetCoords._groups[key];
+    if (!g || g.length < 2) return [m.lat, m.lon];
+    var pos = g.indexOf(i);
+    var ang = (2 * Math.PI * pos) / g.length;
+    var d = 0.00018; /* ~20 m */
+    return [m.lat + Math.sin(ang) * d, m.lon + Math.cos(ang) * d];
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function popupHtml(m) {
+    var feats = (m.unique_features || []).map(function (f) { return "<li>" + esc(f) + "</li>"; }).join("");
+    var where = [m.district, m.neighborhood, m.address].filter(Boolean);
+    /* drop duplicate neighborhood if it already appears in district/address */
+    var whereLine = esc([m.neighborhood && m.district && m.neighborhood !== m.district ? m.neighborhood + ", " + m.district : (m.district || m.neighborhood), m.address].filter(Boolean).join(" · "));
+    var src = m.source_url_en || m.source_url;
+    var srcLabel = (m.sources || []).indexOf("berlin.de") !== -1 ? "Berlin.de listing" : "ODIS market finder";
+    var links = "";
+    if (src) links += '<a href="' + esc(src) + '" target="_blank" rel="noopener"> ' + srcLabel + "</a>";
+    if (m.maps_url) links += '<a href="' + esc(m.maps_url) + '" target="_blank" rel="noopener">Google Maps directions</a>';
+    return (
+      '<div class="xmas-popup">' +
+        "<h3>" + esc(m.name) + "</h3>" +
+        (m.name_de && m.name_de !== m.name ? '<div class="where">' + esc(m.name_de) + "</div>" : "") +
+        '<p class="where">' + whereLine + "</p>" +
+        "<dl>" +
+          "<dt>Dates</dt><dd>" + esc(m.dates_label) + "</dd>" +
+          "<dt>Times</dt><dd>" + esc(m.hours) + "</dd>" +
+          "<dt>Costs</dt><dd>" + esc(m.costs) + "</dd>" +
+          "<dt>Description</dt><dd>" + esc(m.description) + "</dd>" +
+          (feats ? "<dt>Unique Features</dt><dd><ul class=\"feat-list\">" + feats + "</ul></dd>" : "") +
+        "</dl>" +
+        '<div class="links">' + links + "</div>" +
+      "</div>"
+    );
+  }
+
+  /* Theme */
+  var themeSelect = document.getElementById("theme-select");
+  var mq = window.matchMedia("(prefers-color-scheme: dark)");
+  function isDark() {
+    var v = themeSelect.value;
+    if (v === "dark") return true;
+    if (v === "light") return false;
+    return mq.matches;
+  }
+  function applyTheme() {
+    document.body.classList.toggle("berlin-dark", isDark());
+    if (tiles) tiles.setUrl(isDark() ? TILE_DARK : TILE_LIGHT);
+  }
+  try { themeSelect.value = localStorage.getItem("xmas-theme") || "system"; } catch (e) {}
+  themeSelect.addEventListener("change", function () {
+    try { localStorage.setItem("xmas-theme", themeSelect.value); } catch (e) {}
+    applyTheme();
+  });
+  mq.addEventListener("change", applyTheme);
+
+  var map = L.map("map", { zoomControl: true, attributionControl: true }).setView([52.52, 13.405], 11);
+  var tiles = L.tileLayer(isDark() ? TILE_DARK : TILE_LIGHT, { attribution: TILE_ATTR, maxZoom: 16, minZoom: 9 }).addTo(map);
+  applyTheme();
+
+  var layer = L.layerGroup().addTo(map);
+  var markersById = {};
+  var today = berlinToday();
+
+  markets.forEach(function (m, i) {
+    if (m.lat == null || m.lon == null) return;
+    var ll = offsetCoords(m, i);
+    var cls = "xmas-pin";
+    if (m.dates_tba) cls += " tba";
+    else if ((m.open_dates || []).indexOf(today) !== -1) cls += " open-today";
+    var icon = L.divIcon({
+      className: "",
+      html: '<div class="' + cls + '" title="' + esc(m.name) + '">★</div>',
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+      popupAnchor: [0, -16]
+    });
+    var mk = L.marker(ll, { icon: icon, title: m.name, keyboard: true });
+    mk.bindPopup(function () { return popupHtml(m); }, { maxWidth: 360, autoPanPadding: [48, 48] });
+    mk._market = m;
+    markersById[m.id] = mk;
+  });
+
+  /* Filters UI */
+  var dateChips = document.getElementById("date-chips");
+  DATE_CHIPS.forEach(function (c) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.dataset.chip = c.id;
+    b.textContent = c.label;
+    b.setAttribute("aria-pressed", c.id === "all" ? "true" : "false");
+    b.addEventListener("click", function () {
+      state.dateChip = c.id;
+      state.date = "";
+      document.getElementById("filter-date").value = "";
+      syncDateChips();
+      render();
+    });
+    dateChips.appendChild(b);
+  });
+  function syncDateChips() {
+    dateChips.querySelectorAll(".chip").forEach(function (b) {
+      var on = !state.date && b.dataset.chip === state.dateChip;
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  document.getElementById("filter-date").addEventListener("change", function (e) {
+    state.date = e.target.value || "";
+    if (state.date) state.dateChip = "";
+    else state.dateChip = "all";
+    syncDateChips();
+    render();
+  });
+
+  var featBox = document.getElementById("feat-chips");
+  var featButtons = {};
+  FEATURE_ORDER.forEach(function (f) {
+    var n = markets.filter(function (m) { return (m.features || []).indexOf(f) !== -1; }).length;
+    if (!n) return;
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.setAttribute("aria-pressed", "false");
+    b.innerHTML = esc(f) + '<span class="n">' + n + "</span>";
+    b.addEventListener("click", function () {
+      state.features[f] = !state.features[f];
+      b.setAttribute("aria-pressed", state.features[f] ? "true" : "false");
+      render();
+    });
+    featBox.appendChild(b);
+    featButtons[f] = b;
+  });
+  var andBtn = document.getElementById("btn-andor");
+  andBtn.addEventListener("click", function () {
+    state.andMode = !state.andMode;
+    andBtn.setAttribute("aria-pressed", state.andMode ? "true" : "false");
+    andBtn.textContent = state.andMode ? "all selected" : "any selected";
+    render();
+  });
+
+  document.getElementById("berlin-search").addEventListener("input", function (e) {
+    state.query = e.target.value;
+    render({ skipFit: true });
+  });
+  document.getElementById("btn-reset").addEventListener("click", function () {
+    state.query = "";
+    state.date = "";
+    state.dateChip = "all";
+    state.features = {};
+    state.andMode = false;
+    document.getElementById("berlin-search").value = "";
+    document.getElementById("filter-date").value = "";
+    andBtn.setAttribute("aria-pressed", "false");
+    andBtn.textContent = "any selected";
+    Object.keys(featButtons).forEach(function (f) { featButtons[f].setAttribute("aria-pressed", "false"); });
+    syncDateChips();
+    render();
+  });
+
+  var filtersEl = document.getElementById("filters");
+  var btnFilters = document.getElementById("btn-filters");
+  function filtersOpen() { return !filtersEl.hasAttribute("hidden"); }
+  btnFilters.addEventListener("click", function () {
+    var open = !filtersOpen();
+    if (open) filtersEl.removeAttribute("hidden");
+    else filtersEl.setAttribute("hidden", "");
+    btnFilters.setAttribute("aria-pressed", open ? "true" : "false");
+    setTimeout(function () { map.invalidateSize(); }, 50);
+  });
+  if (window.matchMedia("(max-width: 768px)").matches) {
+    filtersEl.setAttribute("hidden", "");
+    btnFilters.setAttribute("aria-pressed", "false");
+  }
+
+  var results = document.getElementById("results");
+  var status = document.getElementById("tb-status");
+
+  function render(opts) {
+    opts = opts || {};
+    layer.clearLayers();
+    var shown = [];
+    markets.forEach(function (m, i) {
+      if (!marketMatches(m)) return;
+      shown.push(m);
+      var mk = markersById[m.id];
+      if (mk) layer.addLayer(mk);
+    });
+    status.textContent = "Showing " + shown.length + " of " + markets.length + " markets";
+    results.innerHTML = shown.slice(0, 80).map(function (m) {
+      return '<li><button type="button" class="hit" data-id="' + esc(m.id) + '">' +
+        '<span class="hit-name">' + esc(m.name) + "</span>" +
+        '<span class="hit-meta">' + esc([m.neighborhood || m.district, m.dates_label].filter(Boolean).join(" · ")) + "</span>" +
+        "</button></li>";
+    }).join("") + (shown.length > 80 ? "<li class='hit-meta' style='padding:8px 12px'>+ " + (shown.length - 80) + " more on the map</li>" : "");
+    results.querySelectorAll("button.hit").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var mk = markersById[b.dataset.id];
+        if (!mk) return;
+        map.setView(mk.getLatLng(), Math.max(map.getZoom(), 14), { animate: true });
+        mk.openPopup();
+      });
+    });
+    if (shown.length && !opts.skipFit) {
+      var pts = shown.filter(function (m) { return m.lat != null; }).map(function (m) { return [m.lat, m.lon]; });
+      if (pts.length) {
+        try { map.fitBounds(pts, { padding: [28, 28], maxZoom: 13 }); } catch (e) {}
+      }
+    }
+  }
+
+  render();
+})();
+  </script>
+</body>
+</html>
